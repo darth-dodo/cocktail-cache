@@ -5,19 +5,19 @@ Tests verify that rate limiting configuration is correctly set up with:
 - Decorator functions are properly configured
 - Privacy-first approach (no IP tracking, global limits)
 
-Note: The ratelimit library uses sleep_and_retry for the default decorators,
-which will wait and retry rather than returning 429 immediately. The strict
-variants raise HTTP 429 when limits are exceeded.
+The decorators raise HTTP 429 when a limit is exceeded. They never sleep,
+since a blocking sleep would freeze the event loop.
 """
 
 import pytest
+from fastapi import HTTPException
+from ratelimit import RateLimitException
 
 from src.app.rate_limit import (
     RateLimits,
+    _reject_when_limited,
     rate_limit_compute,
-    rate_limit_compute_strict,
     rate_limit_llm,
-    rate_limit_llm_strict,
 )
 
 # =============================================================================
@@ -69,14 +69,6 @@ class TestDecoratorExistence:
         """rate_limit_compute decorator is callable."""
         assert callable(rate_limit_compute)
 
-    def test_rate_limit_llm_strict_is_callable(self):
-        """rate_limit_llm_strict decorator is callable."""
-        assert callable(rate_limit_llm_strict)
-
-    def test_rate_limit_compute_strict_is_callable(self):
-        """rate_limit_compute_strict decorator is callable."""
-        assert callable(rate_limit_compute_strict)
-
 
 # =============================================================================
 # Decorator Behavior Tests
@@ -104,23 +96,53 @@ class TestDecoratorBehavior:
 
         assert my_compute_function.__name__ == "my_compute_function"
 
-    def test_rate_limit_llm_strict_preserves_function_name(self):
-        """rate_limit_llm_strict decorator preserves wrapped function name."""
 
-        @rate_limit_llm_strict
-        async def my_strict_llm_function():
-            return "result"
+class TestRejectWhenLimited:
+    """Tests that exceeding a limit returns 429 instead of blocking."""
 
-        assert my_strict_llm_function.__name__ == "my_strict_llm_function"
+    async def test_raises_429_when_limit_exceeded(self):
+        """A tripped limit raises HTTP 429 and does not call the endpoint."""
+        called = False
 
-    def test_rate_limit_compute_strict_preserves_function_name(self):
-        """rate_limit_compute_strict decorator preserves wrapped function name."""
+        def over_limit() -> None:
+            raise RateLimitException("too many calls", 30)
 
-        @rate_limit_compute_strict
-        async def my_strict_compute_function():
-            return "result"
+        @_reject_when_limited(over_limit)
+        async def endpoint():
+            nonlocal called
+            called = True
 
-        assert my_strict_compute_function.__name__ == "my_strict_compute_function"
+        with pytest.raises(HTTPException) as exc_info:
+            await endpoint()
+        assert exc_info.value.status_code == 429
+        assert called is False
+
+    async def test_calls_endpoint_when_under_limit(self):
+        """Under the limit the endpoint runs and its result is returned."""
+
+        @_reject_when_limited(lambda: None)
+        async def endpoint():
+            return "ok"
+
+        assert await endpoint() == "ok"
+
+    @pytest.mark.parametrize(
+        "path,body",
+        [
+            ("/api/chat", {"message": "hello"}),
+            ("/api/flow", {"action": "START", "cabinet": ["bourbon"]}),
+        ],
+    )
+    def test_llm_endpoints_return_429_when_budget_spent(self, path, body):
+        """/api/chat and /api/flow answer 429 once the shared LLM budget is used."""
+        from fastapi.testclient import TestClient
+
+        from src.app.main import app
+        from src.app.rate_limit import llm_limiter
+
+        llm_limiter.num_calls = RateLimits.LLM_CALLS
+        response = TestClient(app).post(path, json=body)
+        assert response.status_code == 429
 
 
 # =============================================================================

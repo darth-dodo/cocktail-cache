@@ -251,7 +251,7 @@ class CocktailFlow(Flow[CocktailFlowState]):
         return self.state
 
     @listen(receive_input)
-    def analyze(self) -> CocktailFlowState:
+    async def analyze(self) -> CocktailFlowState:
         """Run Analysis Crew to find and rank suitable drinks.
 
         This step creates and kicks off the Analysis Crew which:
@@ -294,7 +294,7 @@ class CocktailFlow(Flow[CocktailFlowState]):
 
             # Create and run the Analysis Crew
             analysis_crew = create_analysis_crew()
-            result = analysis_crew.kickoff(
+            result = await analysis_crew.kickoff_async(
                 inputs={
                     "cabinet": self.state.cabinet,
                     "drink_type": db_drink_type,

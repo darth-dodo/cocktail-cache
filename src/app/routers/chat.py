@@ -13,6 +13,7 @@ from src.app.models import (
     ChatRequest,
     ChatResponse,
 )
+from src.app.rate_limit import rate_limit_llm
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 
 
 @router.post("", response_model=ChatResponse)
+@rate_limit_llm
 async def chat_with_raja(chat_request: ChatRequest) -> ChatResponse:
     """Send a message to Raja and get a response.
 

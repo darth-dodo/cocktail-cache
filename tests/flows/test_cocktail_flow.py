@@ -6,7 +6,7 @@ These tests do not require an LLM connection as they mock crew execution.
 
 import os
 import uuid
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -239,7 +239,7 @@ class TestCocktailFlowStateViaKickoff:
         """State should be populated from kickoff inputs."""
         # Mock the crews to avoid actual LLM calls
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
         mock_analysis_crew.return_value = mock_analysis
 
         mock_recipe = MagicMock()
@@ -279,6 +279,30 @@ class TestCocktailFlowAnalysisStep:
         )
 
 
+class TestCocktailFlowAnalyzeIsAsync:
+    """The analyze step must not block the event loop."""
+
+    def test_analyze_is_coroutine(self):
+        """analyze is an async step."""
+        import inspect
+
+        assert inspect.iscoroutinefunction(CocktailFlow.analyze)
+
+    @patch("src.app.flows.cocktail_flow.create_analysis_crew")
+    @patch("src.app.flows.cocktail_flow.create_recipe_crew")
+    def test_analyze_awaits_kickoff_async(self, mock_recipe_crew, mock_analysis_crew):
+        """analyze awaits kickoff_async and never calls the blocking kickoff."""
+        mock_analysis = MagicMock()
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
+        mock_analysis_crew.return_value = mock_analysis
+
+        flow = CocktailFlow()
+        flow.kickoff(inputs={"cabinet": ["bourbon"]})
+
+        mock_analysis.kickoff_async.assert_awaited_once()
+        mock_analysis.kickoff.assert_not_called()
+
+
 class TestCocktailFlowRecipeStep:
     """Tests for the recipe generation step with mocked crew execution."""
 
@@ -290,7 +314,7 @@ class TestCocktailFlowRecipeStep:
         """Recipe generation should require a selected drink."""
         # Mock crews
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"  # No candidates
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")  # No candidates
         mock_analysis_crew.return_value = mock_analysis
 
         flow = CocktailFlow()
@@ -342,7 +366,7 @@ class TestRunCocktailFlowFunction:
         """Function should return a CocktailFlowState."""
         # Mock the crews
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
         mock_analysis_crew.return_value = mock_analysis
 
         mock_recipe = MagicMock()
@@ -366,7 +390,7 @@ class TestRunCocktailFlowFunction:
     ):
         """Function should set cabinet in the returned state."""
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
         mock_analysis_crew.return_value = mock_analysis
 
         cabinet = ["gin", "vermouth", "campari"]
@@ -387,7 +411,7 @@ class TestRunCocktailFlowFunction:
     ):
         """Function should set mood in the returned state."""
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
         mock_analysis_crew.return_value = mock_analysis
 
         mood = "celebrating a promotion"
@@ -407,7 +431,7 @@ class TestRunCocktailFlowFunction:
     ):
         """Function should handle SkillLevel enum correctly."""
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
         mock_analysis_crew.return_value = mock_analysis
 
         result = await run_cocktail_flow(
@@ -426,7 +450,7 @@ class TestRunCocktailFlowFunction:
     ):
         """Function should handle DrinkType enum correctly."""
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
         mock_analysis_crew.return_value = mock_analysis
 
         result = await run_cocktail_flow(
@@ -445,7 +469,7 @@ class TestRunCocktailFlowFunction:
     ):
         """Function should set recent_history in the state."""
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
         mock_analysis_crew.return_value = mock_analysis
 
         history = ["old-fashioned", "manhattan"]
@@ -466,7 +490,7 @@ class TestRunCocktailFlowFunction:
     ):
         """Function should set constraints in the state."""
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
         mock_analysis_crew.return_value = mock_analysis
 
         constraints = ["not too sweet", "low alcohol"]
@@ -501,7 +525,7 @@ class TestCocktailFlowRejection:
     ):
         """Requesting another should add current selection to rejected."""
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
         mock_analysis_crew.return_value = mock_analysis
 
         state = CocktailFlowState(
@@ -562,7 +586,7 @@ class TestCocktailFlowEdgeCases:
     def test_flow_normalizes_cabinet_case(self, mock_recipe_crew, mock_analysis_crew):
         """Flow should normalize cabinet ingredient case."""
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
         mock_analysis_crew.return_value = mock_analysis
 
         flow = CocktailFlow()
@@ -579,7 +603,7 @@ class TestCocktailFlowEdgeCases:
     def test_flow_normalizes_skill_level(self, mock_recipe_crew, mock_analysis_crew):
         """Flow should normalize invalid skill level to intermediate."""
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
         mock_analysis_crew.return_value = mock_analysis
 
         flow = CocktailFlow()
@@ -597,7 +621,7 @@ class TestCocktailFlowEdgeCases:
     def test_flow_normalizes_drink_type(self, mock_recipe_crew, mock_analysis_crew):
         """Flow should normalize invalid drink type to cocktail."""
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
         mock_analysis_crew.return_value = mock_analysis
 
         flow = CocktailFlow()
@@ -615,7 +639,7 @@ class TestCocktailFlowEdgeCases:
     def test_flow_provides_default_mood(self, mock_recipe_crew, mock_analysis_crew):
         """Flow should provide default mood when empty."""
         mock_analysis = MagicMock()
-        mock_analysis.kickoff.return_value = "[]"
+        mock_analysis.kickoff_async = AsyncMock(return_value="[]")
         mock_analysis_crew.return_value = mock_analysis
 
         flow = CocktailFlow()

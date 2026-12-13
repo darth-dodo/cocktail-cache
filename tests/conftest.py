@@ -5,6 +5,14 @@ from fastapi.testclient import TestClient
 
 from src.app.config import Settings
 from src.app.main import app
+from src.app.rate_limit import compute_limiter, llm_limiter
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limits() -> None:
+    """Start every test with empty global rate limit counters."""
+    for limiter in (llm_limiter, compute_limiter):
+        limiter.num_calls = 0
 
 
 @pytest.fixture
