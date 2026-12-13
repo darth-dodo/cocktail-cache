@@ -943,3 +943,36 @@ class TestErrorPages:
         response = api_client.get("/unknown-page-xyz")
 
         assert response.status_code == 404
+
+
+class TestFlowRequestSizeLimits:
+    """FlowRequest rejects oversized free-text and list inputs."""
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            {"cabinet": ["bourbon"] * 201},
+            {"cabinet": ["x" * 101]},
+            {"mood": "x" * 501},
+            {"constraints": ["no sugar"] * 21},
+            {"constraints": ["x" * 201]},
+        ],
+    )
+    def test_oversized_input_rejected(self, overrides):
+        from pydantic import ValidationError
+
+        from src.app.routers.flow import FlowRequest
+
+        with pytest.raises(ValidationError):
+            FlowRequest(action="START", **{"cabinet": ["bourbon"], **overrides})
+
+    def test_reasonable_input_accepted(self):
+        from src.app.routers.flow import FlowRequest
+
+        request = FlowRequest(
+            action="START",
+            cabinet=["bourbon"] * 200,
+            mood="x" * 500,
+            constraints=["x" * 200] * 20,
+        )
+        assert len(request.cabinet or []) == 200

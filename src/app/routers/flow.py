@@ -11,7 +11,7 @@ Global rate limits protect upstream API quotas (privacy-first, no user tracking)
 import logging
 import time
 from enum import Enum
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -89,12 +89,14 @@ class FlowRequest(BaseModel):
     action: FlowAction = Field(..., description="The action to perform")
 
     # Required for START action
-    cabinet: list[str] | None = Field(
+    cabinet: list[Annotated[str, Field(max_length=100)]] | None = Field(
         default=None,
+        max_length=200,
         description="List of ingredient IDs in the user's cabinet (required for START)",
     )
     mood: str | None = Field(
         default=None,
+        max_length=500,
         description="Description of user's current mood (optional for START)",
     )
     skill_level: SkillLevel | None = Field(
@@ -109,8 +111,9 @@ class FlowRequest(BaseModel):
         default=None,
         description="List of recently made drink IDs to exclude",
     )
-    constraints: list[str] | None = Field(
+    constraints: list[Annotated[str, Field(max_length=200)]] | None = Field(
         default=None,
+        max_length=20,
         description="Optional constraints like 'not too sweet'",
     )
     include_bottle_advice: bool = Field(

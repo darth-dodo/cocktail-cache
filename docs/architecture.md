@@ -854,37 +854,37 @@ Rate limiting protects upstream API quotas (especially expensive LLM calls) usin
 
 | Tier | Limit | Endpoints | Rationale |
 |------|-------|-----------|-----------|
-| **LLM** | 10/minute | `/api/flow` | AI calls are expensive (~$0.001-0.01 per request) |
+| **LLM** | 10/minute (shared) | `/api/flow`, `/api/chat` | AI calls are expensive (~$0.001-0.01 per request) |
 | **COMPUTE** | 30/minute | `/api/suggest-bottles` | CPU-intensive recommendation algorithms |
 | **STATIC** | No limit | `/api/drinks`, `/api/drinks/{id}`, `/api/ingredients` | Fast JSON lookups |
 | **HEALTH** | No limit | `/health` | Monitoring/orchestration must always work |
 
 ### Behavior
 
-The default decorators use `sleep_and_retry`, which automatically waits when limits are reached rather than returning immediate 429 errors. This provides a better user experience.
-
-For fail-fast scenarios, strict variants are available that raise HTTP 429 immediately.
+When a limit is reached the decorators raise HTTP 429 immediately. They never sleep: a blocking wait inside an async endpoint would freeze the event loop for every request. All LLM endpoints share one counter, and all compute endpoints share another.
 
 ### Implementation
 
 ```python
 # src/app/rate_limit.py
-from ratelimit import limits, sleep_and_retry
+from ratelimit import RateLimitException, limits
 
-class RateLimits:
-    LLM_CALLS = 10
-    LLM_PERIOD = 60  # seconds
-    COMPUTE_CALLS = 30
-    COMPUTE_PERIOD = 60  # seconds
+@limits(calls=RateLimits.LLM_CALLS, period=RateLimits.LLM_PERIOD)
+def _count_llm_call() -> None: ...
 
-def rate_limit_llm(func):
-    """Decorator for LLM endpoints - waits on limit."""
-    @sleep_and_retry
-    @limits(calls=RateLimits.LLM_CALLS, period=RateLimits.LLM_PERIOD)
-    @wraps(func)
-    async def wrapper(*args, **kwargs):
-        return await func(*args, **kwargs)
-    return wrapper
+def _reject_when_limited(count_call):
+    def decorator(func):
+        @wraps(func)
+        async def wrapper(*args, **kwargs):
+            try:
+                count_call()
+            except RateLimitException as e:
+                raise HTTPException(status_code=429, detail="...") from e
+            return await func(*args, **kwargs)
+        return wrapper
+    return decorator
+
+rate_limit_llm = _reject_when_limited(_count_llm_call)
 ```
 
 ### Endpoint Decorators
